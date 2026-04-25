@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  phone        String?
+  role         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  vendors      Vendor[] @relation("VendorUser")
+  drivers      Driver[] @relation("DriverUser")
+}
+
+model Vendor {
+  id          Int        @id @default(autoincrement())
+  userId      Int
+  user        User       @relation("VendorUser", fields: [userId], references: [id])
+  companyName String
+  gstNumber   String?
+  address     String?
+  city        String?
+  status      String     @default("Active")
+  createdAt   DateTime   @default(now())
+  shipments   Shipment[]
+}
+
+model Driver {
+  id            Int        @id @default(autoincrement())
+  userId        Int
+  user          User       @relation("DriverUser", fields: [userId], references: [id])
+  licenseNumber String?
+  isAvailable   Boolean    @default(true)
+  currentLat    Float?
+  currentLng    Float?
+  status        String     @default("Available")
+  createdAt     DateTime   @default(now())
+  shipments     Shipment[]
+}
+
+model Vehicle {
+  id                 Int     @id @default(autoincrement())
+  registrationNumber String
+  type               String
+  capacityKg         Float?
+  isActive           Boolean @default(true)
+}
+
+model Shipment {
+  id              Int       @id @default(autoincrement())
+  vendorId        Int
+  driverId        Int?
+  pickupAddress   String
+  dropAddress     String
+  itemDescription String?
+  weightKg        Float?
+  contactPhone    String?
+  status          String    @default("Pending")
+  otp             String?
+  createdAt       DateTime  @default(now())
+  deliveredAt     DateTime?
+  vendor          Vendor    @relation(fields: [vendorId], references: [id])
+  driver          Driver?   @relation(fields: [driverId], references: [id])
+}
+
+model Invoice {
+  id          Int      @id @default(autoincrement())
+  shipmentId  Int
+  vendorId    Int
+  amount      Float
+  distanceKm  Float?
+  status      String   @default("draft")
+  generatedAt DateTime @default(now())
+}
