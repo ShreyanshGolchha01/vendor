@@ -175,109 +175,46 @@ const updateShipmentStatus = async (req, res) => {
     const { id } = req.params;
     const { status, driverId } = req.body;
 
-    const shipmentId = Number(id);
-    if (!Number.isInteger(shipmentId) || shipmentId <= 0) {
-      return res.status(400).json({ message: 'Invalid shipment id' });
-    }
-
-    if (!shipmentStatuses.includes(status)) {
-      return res.status(400).json({ message: 'Invalid status value' });
-    }
-
-    const existingShipment = await prisma.shipment.findUnique({
-      where: { id: shipmentId },
-    });
-
-    if (!existingShipment) {
-      return res.status(404).json({ message: 'Shipment not found' });
-    }
-
-    const updateData = {
-      status,
-      ...(status === 'Delivered' && { deliveredAt: new Date() }),
-    };
-
-    if (req.user.role === 'driver') {
-      const driverProfile = await getDriverProfileByUser(req.user.id);
-      if (!driverProfile) {
-        return res.status(403).json({ message: 'Driver profile not found' });
-      }
-
-      if (existingShipment.driverId !== driverProfile.id) {
-        return res.status(403).json({ message: 'You can only update your assigned shipments' });
-      }
-
-      if (status !== 'In Transit' && status !== 'Delivered') {
-        return res.status(403).json({ message: 'Drivers can only mark In Transit or Delivered' });
-      }
-
-      if (status === 'In Transit' && existingShipment.status !== 'Assigned') {
-        return res.status(400).json({ message: 'Shipment must be Assigned before marking In Transit' });
-      }
-
-      if (status === 'Delivered' && existingShipment.status !== 'In Transit') {
-        return res.status(400).json({ message: 'Shipment must be In Transit before marking Delivered' });
-      }
-    }
-
-    if (req.user.role === 'admin' || req.user.role === 'dispatcher') {
-      if (driverId !== undefined && driverId !== null && driverId !== '') {
-        const parsedDriverId = Number(driverId);
-        if (!Number.isInteger(parsedDriverId) || parsedDriverId <= 0) {
-          return res.status(400).json({ message: 'Invalid driverId' });
-        }
-
-        const driverExists = await prisma.driver.findUnique({ where: { id: parsedDriverId } });
-        if (!driverExists) {
-          return res.status(400).json({ message: 'Driver not found' });
-        }
-
-        updateData.driverId = parsedDriverId;
-      }
-
-      if (status === 'Assigned' && !updateData.driverId && !existingShipment.driverId) {
-        return res.status(400).json({ message: 'driverId is required when assigning shipment' });
-      }
-
-      if (status === 'In Transit' && !existingShipment.driverId && !updateData.driverId) {
-        return res.status(400).json({ message: 'Shipment must have a driver before marking In Transit' });
-      }
-
-      if (status === 'Delivered' && !existingShipment.driverId && !updateData.driverId) {
-        return res.status(400).json({ message: 'Shipment must have a driver before marking Delivered' });
-      }
-    }
-
     const shipment = await prisma.shipment.update({
-      where: { id: shipmentId },
-      data: updateData,
+      where: { id: parseInt(id) },
+      data: {
+        status,
+        ...(driverId && { driverId: parseInt(driverId) }),
+        ...(status === 'Delivered' && { deliveredAt: new Date() }),
+      },
     });
 
-    // Auto generate invoice when delivered
-    if (status === 'Delivered') {
-      const existingInvoice = await prisma.invoice.findFirst({
-        where: { shipmentId: shipment.id },
+    // Update driver status based on shipment status
+    if (driverId && status === 'Assigned') {
+      await prisma.driver.update({
+        where: { id: parseInt(driverId) },
+        data: {
+          isAvailable: false,
+          status: 'On Trip',
+        },
+      });
+    }
+
+    // When delivered set driver back to available
+    if (status === 'Delivered' && shipment.driverId) {
+      await prisma.driver.update({
+        where: { id: shipment.driverId },
+        data: {
+          isAvailable: true,
+          status: 'Available',
+        },
       });
 
-      if (existingInvoice) {
-        await prisma.invoice.update({
-          where: { id: existingInvoice.id },
-          data: {
-            amount: shipment.weightKg * 10,
-            status: 'draft',
-          },
-        });
-      } else {
-        await prisma.invoice.create({
-          data: {
-            shipmentId: shipment.id,
-            vendorId: shipment.vendorId,
-            amount: shipment.weightKg * 10, // Rs 10 per kg
-            distanceKm: 0,
-            status: 'draft',
-          },
-        });
-      }
+      // Auto generate invoice
+      await prisma.invoice.create({
+        data: {
+          shipmentId: shipment.id,
+          vendorId: shipment.vendorId,
+          amount: shipment.weightKg * 10,
+          distanceKm: 0,
+          status: 'draft',
+        },
+      });
     }
 
     res.json({
