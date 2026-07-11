@@ -1,4 +1,4 @@
-# Vendor
+# Vendor Management System
 
 A full-stack vendor management platform with a **Next.js frontend** and **Node.js/Express backend**, designed to handle vendor onboarding, authentication, and related workflows through a modern web interface and API services.
 
